@@ -1,0 +1,13 @@
+#!/bin/bash
+# Development only: make *.localhost resolve to Traefik inside the cluster. On a laptop *.localhost is
+# 127.0.0.1, which in a pod is the pod itself, so services could not reach each other's https
+# endpoints. Idempotent. Usage: bin/dev-dns  (run against the development cluster)
+set -eu
+export RULE='rewrite stop name regex (.*)\.localhost traefik.traefik.svc.cluster.local answer auto'
+corefile="$(kubectl -n kube-system get cm coredns -o jsonpath='{.data.Corefile}')"
+# Drop any previous copy of the rule, then add it right after `errors`
+patched="$(awk '/traefik\.traefik\.svc\.cluster\.local/ {next} {print} $1 == "errors" {print "    " ENVIRON["RULE"]}' <<<"$corefile")"
+[ "$patched" = "$corefile" ] && exit 0
+kubectl -n kube-system patch cm coredns --type merge -p "$(jq -n --arg c "$patched" '{data:{Corefile:$c}}')"
+kubectl -n kube-system rollout restart deploy/coredns
+kubectl -n kube-system rollout status deploy/coredns

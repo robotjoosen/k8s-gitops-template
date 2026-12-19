@@ -1,0 +1,16 @@
+#!/bin/bash
+# Push the current commit (HEAD) to the in-cluster Gitea that development ArgoCD reads from.
+# Only committed changes are seen by ArgoCD. Run after every commit you want to test.
+set -eu
+user=gitea_admin pass=dev-only-password repo=gitops port=3300
+
+kubectl -n gitea rollout status deploy/gitea --timeout=300s
+kubectl -n gitea port-forward svc/gitea-http "$port:3000" >/dev/null &
+trap 'kill $!' EXIT
+until curl -sf "http://localhost:$port/api/healthz" >/dev/null; do sleep 1; done
+
+# 409 = repo already exists
+curl -s -o /dev/null -u "$user:$pass" -H 'Content-Type: application/json' \
+  -d "{\"name\":\"$repo\",\"private\":false}" "http://localhost:$port/api/v1/user/repos"
+
+git push --force "http://$user:$pass@localhost:$port/$user/$repo.git" HEAD:refs/heads/main

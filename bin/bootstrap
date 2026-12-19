@@ -1,0 +1,63 @@
+#!/bin/bash
+# One-time install on a fresh cluster. Installs every chart in the environment's cluster config
+# (ArgoCD, ingress controller, ...) with the same chart, version and values, so the self-managing
+# apps adopt these releases without changes.
+# Usage: bin/bootstrap <development|acceptance>  (run against that environment's cluster)
+set -eu
+env="${1:?usage: bin/bootstrap <development|acceptance>}"
+
+# Development installs Gitea with a committed password, so confirm before using a non-local cluster
+if [ "$env" = development ]; then
+  ctx="$(kubectl config current-context)"
+  case "$ctx" in
+    docker-desktop|rancher-desktop|minikube|kind-*) ;;
+    *)
+      echo "WARNING: kubectl context '$ctx' does not look like a local cluster." >&2
+      read -r -p "Bootstrap development on it anyway? [y/N] " answer
+      [ "$answer" = y ] || [ "$answer" = Y ] || { echo "aborted" >&2; exit 1; } ;;
+  esac
+fi
+
+values="$(mktemp)"
+trap 'rm -f "$values"' EXIT
+
+for cfg in "environments/$env/cluster/config/"*.yaml; do
+  name="$(yq .name "$cfg")" namespace="$(yq .namespace "$cfg")"
+  # A chart added to the config after this cluster's bootstrap was installed by ArgoCD, not Helm, and Helm
+  # refuses to install over it. ArgoCD keeps managing it.
+  if ! helm status "$name" -n "$namespace" >/dev/null 2>&1 && kubectl -n argocd get application "$name" >/dev/null 2>&1; then
+    echo "$name: managed by ArgoCD, skipped"
+    continue
+  fi
+  yq .values "$cfg" > "$values"
+  helm upgrade --install "$name" "$(yq .chart "$cfg")" \
+    --repo "$(yq .repoURL "$cfg")" \
+    --version "$(yq .targetRevision "$cfg")" \
+    --namespace "$namespace" --create-namespace \
+    --values "$values"
+done
+
+# Development reads this repo from in-cluster Gitea, so seed it before ArgoCD syncs
+[ "$env" = development ] && bin/push-dev
+[ "$env" = development ] && bin/dev-dns
+
+kubectl apply -n argocd -f "app-of-apps/$env.yaml"
+
+# ArgoCD creates the initial admin password asynchronously
+password=""
+for _ in $(seq 30); do
+  password="$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' 2>/dev/null | base64 -d)" && [ -n "$password" ] && break
+  sleep 2
+done
+
+domain="$(yq .values "environments/$env/cluster/config/argocd.yaml" | yq '.global.domain // ""')"
+url="${domain:+http://$domain}"
+
+cat <<MSG
+
+✅ Bootstrap of '$env' complete. ArgoCD now manages itself from this repo.
+
+ArgoCD: ${url:-no ingress configured, run: kubectl -n argocd port-forward svc/argocd-server 8080:80  (then http://localhost:8080)}
+  user:     admin
+  password: ${password:-<not ready yet, run: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d>}
+MSG

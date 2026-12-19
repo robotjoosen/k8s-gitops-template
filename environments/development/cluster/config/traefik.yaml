@@ -1,0 +1,13 @@
+name: traefik
+namespace: traefik
+chart: traefik
+repoURL: https://traefik.github.io/charts
+targetRevision: 21.2.0
+values: |
+  ingressClass:
+    isDefaultClass: true
+  # Copy the LoadBalancer address onto Ingresses; without it ArgoCD reports them Progressing forever
+  providers:
+    kubernetesIngress:
+      publishedService:
+        enabled: true

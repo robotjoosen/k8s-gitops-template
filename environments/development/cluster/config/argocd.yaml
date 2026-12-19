@@ -1,0 +1,19 @@
+name: argocd
+namespace: argocd
+chart: argo-cd
+repoURL: https://argoproj.github.io/argo-helm
+targetRevision: 10.2.1
+values: |
+  global:
+    domain: argocd.localhost
+  server:
+    ingress:
+      enabled: true
+      ingressClassName: traefik
+  dex:
+    enabled: false
+  configs:
+    params:
+      server.insecure: true
+    cm:
+      application.resourceTrackingMethod: label

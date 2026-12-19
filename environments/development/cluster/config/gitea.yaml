@@ -1,0 +1,37 @@
+name: gitea
+namespace: gitea
+chart: gitea
+repoURL: https://dl.gitea.com/charts/
+targetRevision: 12.7.0
+values: |
+  # Local git server so development ArgoCD reads this repo from the cluster (see bin/push-dev).
+  # Dev-only credentials; the repo is public inside the cluster so ArgoCD needs none.
+  gitea:
+    admin:
+      username: gitea_admin
+      password: dev-only-password
+    config:
+      database:
+        DB_TYPE: sqlite3
+      session:
+        PROVIDER: memory
+      cache:
+        ADAPTER: memory
+      queue:
+        TYPE: level
+  valkey-cluster:
+    enabled: false
+  valkey:
+    enabled: false
+  postgresql-ha:
+    enabled: false
+  postgresql:
+    enabled: false
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: gitea.localhost
+        paths:
+          - path: /
+            pathType: Prefix

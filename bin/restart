@@ -1,0 +1,7 @@
+#!/bin/bash
+# Rolling restart of every Deployment of an app (its namespace equals its name, see the ApplicationSet).
+# Usage: bin/restart <app>  (run against the cluster that runs it)
+set -eu
+app="${1:?usage: bin/restart <app>}"
+kubectl -n "$app" rollout restart deploy
+kubectl -n "$app" rollout status deploy
